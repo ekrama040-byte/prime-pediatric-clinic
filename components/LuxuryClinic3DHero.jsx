@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Star, Stethoscope } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Menu,
+  Star,
+  Stethoscope,
+  X,
+} from "lucide-react";
 
 // Match this to your frame count in /public/frames/
 const TOTAL_FRAMES = 120;
@@ -57,11 +64,14 @@ export default function LuxuryClinic3DHero() {
   const [progress, setProgress] = useState(0);
   const [loadedPct, setLoadedPct] = useState(0);
   const [activeNav, setActiveNav] = useState("Home");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
+
+    const hasFinePointer = window.matchMedia("(pointer: fine)").matches;
 
     let targetProgress = 0;
     let currentProgress = 0;
@@ -96,8 +106,9 @@ export default function LuxuryClinic3DHero() {
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vh = window.visualViewport?.height || window.innerHeight;
       canvas.width = Math.floor(window.innerWidth * dpr);
-      canvas.height = Math.floor(window.innerHeight * dpr);
+      canvas.height = Math.floor(vh * dpr);
       drawFrame(Math.max(0, lastDrawnIdx));
     };
 
@@ -119,11 +130,13 @@ export default function LuxuryClinic3DHero() {
       const runway = runwayRef.current;
       if (!runway) return;
       const rect = runway.getBoundingClientRect();
-      const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const scrollable = Math.max(1, runway.offsetHeight - vh);
       targetProgress = clamp01(-rect.top / scrollable);
     };
 
     const onMouseMove = (e) => {
+      if (!hasFinePointer) return;
       mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
       mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
     };
@@ -147,18 +160,24 @@ export default function LuxuryClinic3DHero() {
 
       // 0.80 -> 1.00 smoothly zooms straight into the glowing blue P on the wall
       const zoomT = easeInCubic(clamp01((currentProgress - 0.8) / 0.2));
-      const tiltStrength = 1 - clamp01((currentProgress - 0.74) / 0.08);
+      const tiltStrength = hasFinePointer
+        ? 1 - clamp01((currentProgress - 0.74) / 0.08)
+        : 0;
       const scale = 1 + 0.04 * tiltStrength + zoomT * 3.2;
 
       if (stageRef.current) {
         stageRef.current.style.transformOrigin = "50% 43%";
-        stageRef.current.style.transform = `perspective(1200px) rotateX(${(
-          -curMouseY *
-          1.4 *
-          tiltStrength
-        ).toFixed(2)}deg) rotateY(${(curMouseX * 1.8 * tiltStrength).toFixed(
-          2
-        )}deg) scale(${scale.toFixed(3)})`;
+        stageRef.current.style.transform = hasFinePointer
+          ? `perspective(1200px) rotateX(${(
+              -curMouseY *
+              1.4 *
+              tiltStrength
+            ).toFixed(2)}deg) rotateY(${(
+              curMouseX *
+              1.8 *
+              tiltStrength
+            ).toFixed(2)}deg) scale(${scale.toFixed(3)})`
+          : `scale(${scale.toFixed(3)})`;
       }
 
       const frameIdx = Math.min(
@@ -187,30 +206,27 @@ export default function LuxuryClinic3DHero() {
   const videoT = clamp01(progress / 0.8);
   const phraseIdx = videoT < 0.34 ? 0 : videoT < 0.72 ? 1 : 2;
   const currentPhrase = HERO_PHRASES[phraseIdx];
-  const isRightAligned = phraseIdx === 0;
+  const isRightAlignedDesktop = phraseIdx === 0;
 
   // Smooth fade-out of hero text + luminous ice-blue wash into lower sections
   const heroUiOpacity = 1 - clamp01((progress - 0.78) / 0.1);
   const washOpacity = easeInCubic(clamp01((progress - 0.84) / 0.16));
 
-  // Adaptive readability gradient:
-  // Step 01: protects right-aligned text over twilight sky while leaving left signboard clear
-  // Step 02: balanced left readability inside courtyard/reception
-  // Step 03: stronger left scrim over bright white reception wall behind the blue P
+  // Adaptive readability gradient (vertical scrim on mobile, directional scrim on md+ desktop)
   const edgeGradientClass =
     phraseIdx === 0
-      ? "bg-gradient-to-l from-slate-950/60 via-slate-950/15 to-transparent"
+      ? "bg-gradient-to-b from-slate-950/55 via-slate-950/20 to-slate-950/75 md:bg-gradient-to-l md:from-slate-950/60 md:via-slate-950/15 md:to-transparent"
       : phraseIdx === 2
-      ? "bg-gradient-to-r from-slate-950/65 via-slate-950/25 to-transparent"
-      : "bg-gradient-to-r from-black/45 via-black/10 to-black/15";
+      ? "bg-gradient-to-b from-slate-950/60 via-slate-950/30 to-slate-950/75 md:bg-gradient-to-r md:from-slate-950/65 md:via-slate-950/25 md:to-transparent"
+      : "bg-gradient-to-b from-slate-950/50 via-black/15 to-slate-950/70 md:bg-gradient-to-r md:from-black/45 md:via-black/10 md:to-black/15";
 
   return (
     <section
       id="hero-runway"
       ref={runwayRef}
-      className="relative h-[560vh] bg-[#EDF3F8]"
+      className="relative h-[380vh] md:h-[560vh] bg-[#EDF3F8]"
     >
-      <div className="sticky top-0 h-screen w-full overflow-hidden bg-black">
+      <div className="sticky top-0 h-[100dvh] w-full overflow-hidden bg-black">
         {/* 3D Clinic Walkthrough Canvas (Zooms smoothly into the P at the end) */}
         <div
           ref={stageRef}
@@ -225,25 +241,25 @@ export default function LuxuryClinic3DHero() {
           style={{ opacity: heroUiOpacity }}
         />
         <div
-          className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/45 to-transparent pointer-events-none"
+          className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/55 to-transparent pointer-events-none"
           style={{ opacity: heroUiOpacity }}
         />
 
         {/* Floating Transparent Navbar */}
         <header
-          className="absolute top-0 left-0 right-0 z-30 px-5 sm:px-8 lg:px-12 py-5 transition-opacity"
+          className="absolute top-0 left-0 right-0 z-30 px-4 sm:px-8 lg:px-12 py-4 sm:py-5 transition-opacity"
           style={{
             opacity: heroUiOpacity,
             pointerEvents: heroUiOpacity > 0.1 ? "auto" : "none",
           }}
         >
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
             <a
               href="#hero-runway"
               className="inline-flex items-center gap-2 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
             >
-              <Stethoscope className="w-5 h-5 text-white" />
-              <span className="text-lg font-semibold tracking-tight">
+              <Stethoscope className="w-5 h-5 text-white shrink-0" />
+              <span className="text-base sm:text-lg font-semibold tracking-tight">
                 Prime Pediatric
               </span>
             </a>
@@ -268,24 +284,64 @@ export default function LuxuryClinic3DHero() {
               })}
             </nav>
 
-            <a
-              href="tel:+251985434397"
-              className="px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-slate-900 text-xs font-semibold tracking-tight shadow-md transition"
-            >
-              Book a Call
-            </a>
+            <div className="flex items-center gap-2">
+              <a
+                href="tel:+251985434397"
+                className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-white hover:bg-white/90 text-slate-900 text-xs font-semibold tracking-tight shadow-md transition"
+              >
+                Book a Call
+              </a>
+
+              <button
+                type="button"
+                aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/20 text-white"
+              >
+                {mobileMenuOpen ? (
+                  <X className="w-4 h-4" />
+                ) : (
+                  <Menu className="w-4 h-4" />
+                )}
+              </button>
+            </div>
           </div>
+
+          {/* Mobile Glass Dropdown Menu */}
+          {mobileMenuOpen && (
+            <div className="md:hidden mt-3 rounded-2xl bg-slate-950/85 backdrop-blur-xl border border-white/15 p-3 shadow-xl">
+              <nav className="flex flex-col gap-1">
+                {NAV_LINKS.map((item) => (
+                  <a
+                    key={item.label}
+                    href={item.href}
+                    onClick={() => {
+                      setActiveNav(item.label);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`px-4 py-2.5 rounded-xl text-sm font-medium transition ${
+                      activeNav === item.label
+                        ? "bg-white text-slate-900"
+                        : "text-white/90 hover:bg-white/10"
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            </div>
+          )}
         </header>
 
         {/* Hero Foreground */}
         <div
-          className="relative z-20 h-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-24 pb-6 flex flex-col justify-between"
+          className="relative z-20 h-full max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 pt-20 sm:pt-24 pb-4 sm:pb-6 flex flex-col justify-between"
           style={{
             opacity: heroUiOpacity,
             pointerEvents: heroUiOpacity > 0.1 ? "auto" : "none",
           }}
         >
-          <div className="flex justify-end min-h-[24px]">
+          <div className="flex justify-end min-h-[20px]">
             {loadedPct < 100 && (
               <span className="px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/15 text-[11px] text-white/90">
                 Loading {loadedPct}%
@@ -293,31 +349,34 @@ export default function LuxuryClinic3DHero() {
             )}
           </div>
 
+          {/* Left-aligned on mobile for clean reading; right-aligned on md+ Step 01 to avoid clinic signboard */}
           <div
             key={phraseIdx}
-            className={`max-w-xl space-y-5 my-auto flex flex-col transition-all duration-300 ${
-              isRightAligned
-                ? "ml-auto items-end text-right"
-                : "items-start text-left"
+            className={`max-w-xl space-y-3.5 sm:space-y-5 my-auto flex flex-col transition-all duration-300 items-start text-left ${
+              isRightAlignedDesktop
+                ? "md:ml-auto md:items-end md:text-right"
+                : "md:items-start md:text-left"
             }`}
           >
-            <h1 className="text-4xl sm:text-6xl lg:text-[64px] font-medium text-white leading-[1.06] tracking-[-0.03em] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+            <h1 className="text-3xl sm:text-5xl lg:text-[64px] font-medium text-white leading-[1.08] tracking-[-0.03em] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
               <span className="block">{currentPhrase.line1}</span>
               <span
-                className={`block ${isRightAligned ? "" : "pl-8 sm:pl-14"}`}
+                className={`block ${
+                  isRightAlignedDesktop ? "" : "md:pl-10 lg:pl-14"
+                }`}
               >
                 {currentPhrase.line2}
               </span>
             </h1>
 
-            <p className="text-xs sm:text-sm text-white/95 max-w-sm leading-relaxed font-normal drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]">
+            <p className="text-xs sm:text-sm text-white/95 max-w-xs sm:max-w-sm leading-relaxed font-normal drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]">
               {currentPhrase.subtext}
             </p>
 
             <div className="pt-1">
               <a
                 href="#contact"
-                className="inline-flex items-center gap-3.5 pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-slate-900 text-xs sm:text-sm font-medium shadow-lg transition group"
+                className="inline-flex items-center gap-3 pl-4 sm:pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-slate-900 text-xs sm:text-sm font-medium shadow-lg transition group"
               >
                 <span>Book an Appointment</span>
                 <span className="w-8 h-8 rounded-full bg-[#1CA3D8] text-white flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
@@ -327,39 +386,43 @@ export default function LuxuryClinic3DHero() {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4">
+          {/* Bottom Cards & Pills: Compact on mobile so nothing overflows 100dvh */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-3 sm:pb-4">
             <a
               href="#reviews"
-              className="w-56 rounded-2xl bg-black/30 hover:bg-black/40 backdrop-blur-xl border border-white/20 p-2.5 text-white transition group"
+              className="w-full sm:w-56 rounded-2xl bg-black/35 hover:bg-black/45 backdrop-blur-xl border border-white/20 px-3.5 py-2.5 sm:p-2.5 text-white transition group"
             >
-              <div className="relative h-20 w-full rounded-xl overflow-hidden mb-2.5 bg-white/10">
+              <div className="hidden sm:block relative h-20 w-full rounded-xl overflow-hidden mb-2.5 bg-white/10">
                 <img
                   src="/frames/ezgif-frame-001.jpg"
                   alt="Prime Pediatric Clinic entrance"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
               </div>
-              <p className="text-[11px] leading-snug text-white/90 mb-2">
-                Summit, Addis Ababa • Mon–Sat 8AM–6PM
-              </p>
-              <div className="flex items-center justify-between text-[11px] text-white/85">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                  4.8 <span className="text-white/60">(43 Reviews)</span>
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-white/75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              <div className="flex items-center justify-between gap-2 sm:block">
+                <p className="text-[11px] leading-snug text-white/90 sm:mb-2 truncate">
+                  Summit, Addis Ababa • Mon–Sat 8AM–6PM
+                </p>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-white/85 shrink-0">
+                  <span className="inline-flex items-center gap-1 font-medium">
+                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    4.8 <span className="hidden sm:inline text-white/60">(43 Reviews)</span>
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-white/75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                </div>
               </div>
             </a>
 
-            <div className="flex flex-wrap sm:justify-end gap-2 max-w-md">
+            {/* Single-row horizontal scroll on mobile, wrapped cluster on sm+ */}
+            <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto sm:overflow-visible sm:justify-end gap-2 max-w-full sm:max-w-md pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {SERVICE_PILLS.map((service, idx) => (
                 <a
                   key={service}
                   href="#services"
-                  className={`px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                  className={`shrink-0 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium transition-all ${
                     idx === 0
                       ? "bg-white text-slate-900 shadow-md"
-                      : "bg-black/30 hover:bg-black/45 text-white backdrop-blur-md border border-white/20"
+                      : "bg-black/35 hover:bg-black/50 text-white backdrop-blur-md border border-white/20"
                   }`}
                 >
                   {service}
@@ -368,7 +431,7 @@ export default function LuxuryClinic3DHero() {
             </div>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="w-full h-[1.5px] bg-white/25 overflow-hidden rounded-full">
               <div
                 className="h-full bg-white transition-[width] duration-75"
@@ -377,14 +440,14 @@ export default function LuxuryClinic3DHero() {
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-white/85">
-              <span>Your Child, Reliable Hands</span>
-              <div className="hidden sm:flex items-center gap-3 text-white/75">
-                <span>Step</span>
+              <span className="truncate">Your Child, Reliable Hands</span>
+              <div className="flex items-center gap-1.5 sm:gap-3 text-white/75 shrink-0">
+                <span className="hidden sm:inline">Step</span>
                 <span className="font-semibold text-white">
                   0{phraseIdx + 1} / 0{HERO_PHRASES.length}
                 </span>
               </div>
-              <span>Scroll for More</span>
+              <span className="shrink-0">Scroll</span>
             </div>
           </div>
         </div>
