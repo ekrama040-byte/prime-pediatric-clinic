@@ -10,10 +10,10 @@ import {
   X,
 } from "lucide-react";
 
-// Match this to your frame count in /public/frames/
+// Match this to your WebP frame count in /public/frames/
 const TOTAL_FRAMES = 120;
 const getFrameUrl = (i) =>
-  `/frames/ezgif-frame-${String(i + 1).padStart(3, "0")}.jpg`;
+  `/frames/ezgif-frame-${String(i + 1).padStart(3, "0")}.webp`;
 
 const HERO_PHRASES = [
   {
@@ -36,6 +36,19 @@ const HERO_PHRASES = [
   },
 ];
 
+// 3 steps × 4 sub-segments = 12 total chapter breaks
+const CHAPTER_SEGMENTS = [
+  { start: 0, end: 0.34 },
+  { start: 0.34, end: 0.72 },
+  { start: 0.72, end: 1 },
+].map(({ start, end }) => {
+  const step = (end - start) / 4;
+  return Array.from({ length: 4 }, (_, i) => ({
+    start: start + i * step,
+    end: start + (i + 1) * step,
+  }));
+});
+
 const SERVICE_PILLS = [
   "Well-Child Checkup",
   "Immunizations",
@@ -55,11 +68,25 @@ const NAV_LINKS = [
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const easeInCubic = (t) => t * t * t;
 
+// Load frame 0 first, then sparse keyframes (every 6th), then remaining frames
+const buildLoadOrder = (total) => {
+  const order = [];
+  const seen = new Set();
+  for (let i = 0; i < total; i += 6) {
+    order.push(i);
+    seen.add(i);
+  }
+  for (let i = 0; i < total; i++) {
+    if (!seen.has(i)) order.push(i);
+  }
+  return order;
+};
+
 export default function LuxuryClinic3DHero() {
   const runwayRef = useRef(null);
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  const imagesRef = useRef([]);
+  const imagesRef = useRef(new Array(TOTAL_FRAMES));
 
   const [progress, setProgress] = useState(0);
   const [loadedPct, setLoadedPct] = useState(0);
@@ -69,23 +96,44 @@ export default function LuxuryClinic3DHero() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return;
 
     const hasFinePointer = window.matchMedia("(pointer: fine)").matches;
 
+    let cancelled = false;
     let targetProgress = 0;
     let currentProgress = 0;
+    let lastReportedProgress = -1;
+    let desiredFrameIdx = 0;
     let lastDrawnIdx = -1;
     let mouseX = 0;
     let mouseY = 0;
     let curMouseX = 0;
     let curMouseY = 0;
+    let lastTransform = "";
     let loaded = 0;
+    let lastReportedPct = 0;
 
-    const drawFrame = (idx) => {
+    const isReady = (img) => img && img.complete && img.naturalWidth > 0;
+
+    // Pick exact frame if loaded, otherwise nearest loaded frame so scroll never stalls
+    const findBestLoadedIdx = (targetIdx) => {
+      if (isReady(imagesRef.current[targetIdx])) return targetIdx;
+      for (let offset = 1; offset < TOTAL_FRAMES; offset++) {
+        const back = targetIdx - offset;
+        if (back >= 0 && isReady(imagesRef.current[back])) return back;
+        const fwd = targetIdx + offset;
+        if (fwd < TOTAL_FRAMES && isReady(imagesRef.current[fwd])) return fwd;
+      }
+      return -1;
+    };
+
+    const drawFrame = (targetIdx, force = false) => {
+      const idx = findBestLoadedIdx(targetIdx);
+      if (idx === -1 || (!force && idx === lastDrawnIdx)) return;
+
       const img = imagesRef.current[idx];
-      if (!ctx || !img || !img.complete || img.naturalWidth === 0) return;
-
       const cw = canvas.width;
       const ch = canvas.height;
       const imgRatio = img.naturalWidth / img.naturalHeight;
@@ -100,31 +148,65 @@ export default function LuxuryClinic3DHero() {
         drawW = ch * imgRatio;
       }
 
-      ctx.clearRect(0, 0, cw, ch);
       ctx.drawImage(img, (cw - drawW) / 2, (ch - drawH) / 2, drawW, drawH);
+      lastDrawnIdx = idx;
     };
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxDpr = window.innerWidth < 768 ? 1 : 1.5;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const vh = window.visualViewport?.height || window.innerHeight;
       canvas.width = Math.floor(window.innerWidth * dpr);
       canvas.height = Math.floor(vh * dpr);
-      drawFrame(Math.max(0, lastDrawnIdx));
+      drawFrame(desiredFrameIdx, true);
     };
 
-    for (let i = 0; i < TOTAL_FRAMES; i++) {
-      const img = new Image();
-      img.onload = () => {
-        loaded++;
-        setLoadedPct(Math.round((loaded / TOTAL_FRAMES) * 100));
-        if (i === 0) {
-          lastDrawnIdx = 0;
-          drawFrame(0);
+    // Progressive batched loader (max 6 concurrent requests after frame 0)
+    const queue = buildLoadOrder(TOTAL_FRAMES);
+    let queuePos = 0;
+
+    const loadSingleFrame = (idx, priority = "auto") =>
+      new Promise((resolve) => {
+        if (cancelled) return resolve();
+        const img = new Image();
+        img.decoding = "async";
+        if ("fetchPriority" in img) img.fetchPriority = priority;
+
+        const finish = (ok) => {
+          if (cancelled) return resolve();
+          loaded++;
+          const pct = Math.round((loaded / TOTAL_FRAMES) * 100);
+          if (pct === 100 || pct - lastReportedPct >= 5) {
+            lastReportedPct = pct;
+            setLoadedPct(pct);
+          }
+          if (ok && (idx === 0 || idx === desiredFrameIdx)) {
+            drawFrame(desiredFrameIdx, true);
+          }
+          resolve();
+        };
+
+        img.onload = () => finish(true);
+        img.onerror = () => finish(false);
+        img.src = getFrameUrl(idx);
+        imagesRef.current[idx] = img;
+      });
+
+    const startBatchedLoad = async () => {
+      // Paint frame 0 immediately before starting background batches
+      const firstIdx = queue[queuePos++];
+      await loadSingleFrame(firstIdx, "high");
+      if (cancelled) return;
+
+      const CONCURRENCY = 6;
+      const worker = async () => {
+        while (!cancelled && queuePos < queue.length) {
+          const nextIdx = queue[queuePos++];
+          await loadSingleFrame(nextIdx, "low");
         }
       };
-      img.src = getFrameUrl(i);
-      imagesRef.current[i] = img;
-    }
+      await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    };
 
     const onScroll = () => {
       const runway = runwayRef.current;
@@ -143,6 +225,8 @@ export default function LuxuryClinic3DHero() {
 
     resize();
     onScroll();
+    startBatchedLoad();
+
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     window.addEventListener("resize", resize, { passive: true });
@@ -151,14 +235,23 @@ export default function LuxuryClinic3DHero() {
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
 
-      currentProgress += (targetProgress - currentProgress) * 0.1;
-      curMouseX += (mouseX - curMouseX) * 0.06;
-      curMouseY += (mouseY - curMouseY) * 0.06;
+      const dProgress = targetProgress - currentProgress;
+      currentProgress =
+        Math.abs(dProgress) < 0.0004
+          ? targetProgress
+          : currentProgress + dProgress * 0.12;
 
-      // 0.00 -> 0.80 plays all 120 walkthrough frames
+      const dMouseX = mouseX - curMouseX;
+      const dMouseY = mouseY - curMouseY;
+      curMouseX =
+        Math.abs(dMouseX) < 0.001 ? mouseX : curMouseX + dMouseX * 0.06;
+      curMouseY =
+        Math.abs(dMouseY) < 0.001 ? mouseY : curMouseY + dMouseY * 0.06;
+
+      // 0.00 -> 0.80 plays all walkthrough frames
       const videoT = clamp01(currentProgress / 0.8);
 
-      // 0.80 -> 1.00 smoothly zooms straight into the glowing blue P on the wall
+      // 0.80 -> 1.00 smoothly zooms into the glowing blue P on the wall
       const zoomT = easeInCubic(clamp01((currentProgress - 0.8) / 0.2));
       const tiltStrength = hasFinePointer
         ? 1 - clamp01((currentProgress - 0.74) / 0.08)
@@ -166,8 +259,7 @@ export default function LuxuryClinic3DHero() {
       const scale = 1 + 0.04 * tiltStrength + zoomT * 3.2;
 
       if (stageRef.current) {
-        stageRef.current.style.transformOrigin = "50% 43%";
-        stageRef.current.style.transform = hasFinePointer
+        const nextTransform = hasFinePointer
           ? `perspective(1200px) rotateX(${(
               -curMouseY *
               1.4 *
@@ -178,24 +270,38 @@ export default function LuxuryClinic3DHero() {
               tiltStrength
             ).toFixed(2)}deg) scale(${scale.toFixed(3)})`
           : `scale(${scale.toFixed(3)})`;
+
+        if (nextTransform !== lastTransform) {
+          stageRef.current.style.transformOrigin = "50% 43%";
+          stageRef.current.style.transform = nextTransform;
+          lastTransform = nextTransform;
+        }
       }
 
-      const frameIdx = Math.min(
+      desiredFrameIdx = Math.min(
         TOTAL_FRAMES - 1,
         Math.round(videoT * (TOTAL_FRAMES - 1))
       );
 
-      if (frameIdx !== lastDrawnIdx) {
-        lastDrawnIdx = frameIdx;
-        drawFrame(frameIdx);
+      if (desiredFrameIdx !== lastDrawnIdx) {
+        drawFrame(desiredFrameIdx);
       }
 
-      setProgress(currentProgress);
+      // Only trigger React re-render when progress visibly changes
+      if (
+        Math.abs(currentProgress - lastReportedProgress) > 0.002 ||
+        (currentProgress === targetProgress &&
+          lastReportedProgress !== currentProgress)
+      ) {
+        lastReportedProgress = currentProgress;
+        setProgress(currentProgress);
+      }
     };
 
     animate();
 
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("mousemove", onMouseMove);
@@ -227,7 +333,7 @@ export default function LuxuryClinic3DHero() {
       className="relative h-[380vh] md:h-[560vh] bg-[#EDF3F8]"
     >
       <div className="sticky top-0 h-[100dvh] w-full overflow-hidden bg-black">
-        {/* 3D Clinic Walkthrough Canvas (Zooms smoothly into the P at the end) */}
+        {/* 3D Clinic Walkthrough Canvas */}
         <div
           ref={stageRef}
           className="absolute inset-0 w-full h-full will-change-transform"
@@ -349,7 +455,7 @@ export default function LuxuryClinic3DHero() {
             )}
           </div>
 
-          {/* Left-aligned on mobile for clean reading; right-aligned on md+ Step 01 to avoid clinic signboard */}
+          {/* Left-aligned on mobile; right-aligned on md+ Step 01 to avoid clinic signboard */}
           <div
             key={phraseIdx}
             className={`max-w-xl space-y-3.5 sm:space-y-5 my-auto flex flex-col transition-all duration-300 items-start text-left ${
@@ -386,7 +492,7 @@ export default function LuxuryClinic3DHero() {
             </div>
           </div>
 
-          {/* Bottom Cards & Pills: Compact on mobile so nothing overflows 100dvh */}
+          {/* Bottom Cards & Pills */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-3 sm:pb-4">
             <a
               href="#reviews"
@@ -394,8 +500,10 @@ export default function LuxuryClinic3DHero() {
             >
               <div className="hidden sm:block relative h-20 w-full rounded-xl overflow-hidden mb-2.5 bg-white/10">
                 <img
-                  src="/frames/ezgif-frame-001.jpg"
+                  src={getFrameUrl(0)}
                   alt="Prime Pediatric Clinic entrance"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
               </div>
@@ -406,14 +514,16 @@ export default function LuxuryClinic3DHero() {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-white/85 shrink-0">
                   <span className="inline-flex items-center gap-1 font-medium">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                    4.8 <span className="hidden sm:inline text-white/60">(43 Reviews)</span>
+                    4.8{" "}
+                    <span className="hidden sm:inline text-white/60">
+                      (43 Reviews)
+                    </span>
                   </span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-white/75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 </div>
               </div>
             </a>
 
-            {/* Single-row horizontal scroll on mobile, wrapped cluster on sm+ */}
             <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto sm:overflow-visible sm:justify-end gap-2 max-w-full sm:max-w-md pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {SERVICE_PILLS.map((service, idx) => (
                 <a
@@ -431,12 +541,34 @@ export default function LuxuryClinic3DHero() {
             </div>
           </div>
 
+          {/* 12-segment progress bar (4 breaks per step) */}
           <div className="space-y-2">
-            <div className="w-full h-[1.5px] bg-white/25 overflow-hidden rounded-full">
-              <div
-                className="h-full bg-white transition-[width] duration-75"
-                style={{ width: `${Math.max(8, Math.round(videoT * 100))}%` }}
-              />
+            <div className="flex w-full items-center gap-2.5">
+              {CHAPTER_SEGMENTS.map((group, groupIdx) => (
+                <div key={groupIdx} className="flex flex-1 items-center gap-1">
+                  {group.map((seg, segIdx) => {
+                    const segFill =
+                      clamp01((videoT - seg.start) / (seg.end - seg.start)) *
+                      100;
+                    const widthPct =
+                      groupIdx === 0 && segIdx === 0
+                        ? Math.max(20, segFill)
+                        : segFill;
+
+                    return (
+                      <div
+                        key={segIdx}
+                        className="h-[2px] flex-1 overflow-hidden rounded-full bg-white/25 transition-[height] duration-150 hover:h-[3.5px]"
+                      >
+                        <div
+                          className="h-full bg-white transition-[width] duration-75"
+                          style={{ width: `${widthPct}%` }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-white/85">
