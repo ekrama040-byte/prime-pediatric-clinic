@@ -1,33 +1,52 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUpRight, CalendarPlus, Phone, Star } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Star, Stethoscope } from "lucide-react";
 
-// Set this to the exact number of frames you exported into /public/frames/
+// Match this to your frame count in /public/frames/
 const TOTAL_FRAMES = 120;
 const getFrameUrl = (i) =>
   `/frames/ezgif-frame-${String(i + 1).padStart(3, "0")}.jpg`;
 
 const HERO_PHRASES = [
   {
-    eyebrow: "Summit Area • Near One Planet School",
-    headline: "Private, Unhurried Pediatric Excellence",
+    line1: "Family-Friendly",
+    line2: "Pediatric Care",
     subtext:
-      "Welcome to Prime Pediatric Clinic—led by Dr. Kale-Ab Tesfaye, offering calm, thorough care for newborns, toddlers, and growing children.",
+      "Calm, thorough care for newborns, toddlers, and growing children—led by Dr. Kale-Ab Tesfaye in Summit, Addis Ababa.",
   },
   {
-    eyebrow: "Spotless, Hygiene-First Sanctuary",
-    headline: "A Calm Welcome From the Very First Step",
+    line1: "A Calm Welcome",
+    line2: "From Step One",
     subtext:
       "Walk across our quiet sunlit courtyard into one of Addis Ababa’s cleanest, most reassuring pediatric environments.",
   },
   {
-    eyebrow: "Dr. Kale-Ab Tesfaye • Mon–Sat 8AM–6PM",
-    headline: "Step Inside Reliable Hands",
+    line1: "Trusted Care In",
+    line2: "Reliable Hands",
     subtext:
-      "Thoughtful consultations, careful clinical exams, and clear home-care plans trusted by Addis Ababa families.",
+      "Unhurried consultations, careful clinical exams, and clear home-care guidance trusted by families across Addis Ababa.",
   },
 ];
+
+const SERVICE_PILLS = [
+  "Well-Child Checkup",
+  "Immunizations",
+  "Newborn Care",
+  "Sick Visits",
+  "Growth & Nutrition",
+];
+
+const NAV_LINKS = [
+  { label: "Home", href: "#hero-runway" },
+  { label: "Services", href: "#services" },
+  { label: "About Us", href: "#about" },
+  { label: "Reviews", href: "#reviews" },
+  { label: "Contact", href: "#contact" },
+];
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const easeInCubic = (t) => t * t * t;
 
 export default function LuxuryClinic3DHero() {
   const runwayRef = useRef(null);
@@ -35,9 +54,9 @@ export default function LuxuryClinic3DHero() {
   const stageRef = useRef(null);
   const imagesRef = useRef([]);
 
-  const [scrollPct, setScrollPct] = useState(0);
-  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [progress, setProgress] = useState(0);
   const [loadedPct, setLoadedPct] = useState(0);
+  const [activeNav, setActiveNav] = useState("Home");
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -82,7 +101,6 @@ export default function LuxuryClinic3DHero() {
       drawFrame(Math.max(0, lastDrawnIdx));
     };
 
-    // Preload all frames cleanly
     for (let i = 0; i < TOTAL_FRAMES; i++) {
       const img = new Image();
       img.onload = () => {
@@ -102,7 +120,7 @@ export default function LuxuryClinic3DHero() {
       if (!runway) return;
       const rect = runway.getBoundingClientRect();
       const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
-      targetProgress = Math.max(0, Math.min(1, -rect.top / scrollable));
+      targetProgress = clamp01(-rect.top / scrollable);
     };
 
     const onMouseMove = (e) => {
@@ -120,21 +138,32 @@ export default function LuxuryClinic3DHero() {
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
 
-      // Smooth damped camera momentum
       currentProgress += (targetProgress - currentProgress) * 0.1;
       curMouseX += (mouseX - curMouseX) * 0.06;
       curMouseY += (mouseY - curMouseY) * 0.06;
 
-      // Subtle 3D perspective tilt on the viewport as you move the mouse
+      // 0.00 -> 0.80 plays all 120 walkthrough frames
+      const videoT = clamp01(currentProgress / 0.8);
+
+      // 0.80 -> 1.00 smoothly zooms straight into the glowing blue P on the wall
+      const zoomT = easeInCubic(clamp01((currentProgress - 0.8) / 0.2));
+      const tiltStrength = 1 - clamp01((currentProgress - 0.74) / 0.08);
+      const scale = 1 + 0.04 * tiltStrength + zoomT * 3.2;
+
       if (stageRef.current) {
-        stageRef.current.style.transform = `perspective(1200px) rotateX(${(-curMouseY * 1.4).toFixed(
+        stageRef.current.style.transformOrigin = "50% 43%";
+        stageRef.current.style.transform = `perspective(1200px) rotateX(${(
+          -curMouseY *
+          1.4 *
+          tiltStrength
+        ).toFixed(2)}deg) rotateY(${(curMouseX * 1.8 * tiltStrength).toFixed(
           2
-        )}deg) rotateY(${(curMouseX * 1.8).toFixed(2)}deg) scale(1.04)`;
+        )}deg) scale(${scale.toFixed(3)})`;
       }
 
       const frameIdx = Math.min(
         TOTAL_FRAMES - 1,
-        Math.round(currentProgress * (TOTAL_FRAMES - 1))
+        Math.round(videoT * (TOTAL_FRAMES - 1))
       );
 
       if (frameIdx !== lastDrawnIdx) {
@@ -142,8 +171,7 @@ export default function LuxuryClinic3DHero() {
         drawFrame(frameIdx);
       }
 
-      setScrollPct(Math.round(currentProgress * 100));
-      setPhraseIdx(currentProgress < 0.34 ? 0 : currentProgress < 0.72 ? 1 : 2);
+      setProgress(currentProgress);
     };
 
     animate();
@@ -156,125 +184,221 @@ export default function LuxuryClinic3DHero() {
     };
   }, []);
 
+  const videoT = clamp01(progress / 0.8);
+  const phraseIdx = videoT < 0.34 ? 0 : videoT < 0.72 ? 1 : 2;
   const currentPhrase = HERO_PHRASES[phraseIdx];
+  const isRightAligned = phraseIdx === 0;
+
+  // Smooth fade-out of hero text + luminous ice-blue wash into lower sections
+  const heroUiOpacity = 1 - clamp01((progress - 0.78) / 0.1);
+  const washOpacity = easeInCubic(clamp01((progress - 0.84) / 0.16));
+
+  // Adaptive readability gradient:
+  // Step 01: protects right-aligned text over twilight sky while leaving left signboard clear
+  // Step 02: balanced left readability inside courtyard/reception
+  // Step 03: stronger left scrim over bright white reception wall behind the blue P
+  const edgeGradientClass =
+    phraseIdx === 0
+      ? "bg-gradient-to-l from-slate-950/60 via-slate-950/15 to-transparent"
+      : phraseIdx === 2
+      ? "bg-gradient-to-r from-slate-950/65 via-slate-950/25 to-transparent"
+      : "bg-gradient-to-r from-black/45 via-black/10 to-black/15";
 
   return (
-    <>
-      {/* Ultra-thin scroll progress bar pinned to the very top edge */}
-<div className="fixed top-0 left-0 right-0 z-50 h-[2.5px] bg-black/10">
-  <div
-    className="h-full bg-gradient-to-r from-[#1A73B8] to-[#C8A45D] transition-[width] duration-75"
-    style={{ width: `${Math.round(progress * 100)}%` }}
-  />
-</div>
-
-{/* Slim Floating Frosted-Glass Navbar */}
-<header className="fixed top-3 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-5xl">
-  <div className="flex items-center justify-between px-4 sm:px-5 py-2 rounded-full bg-white/80 backdrop-blur-xl border border-white/70 shadow-[0_8px_30px_rgba(14,42,71,0.12)]">
-    {/* Brand */}
-    <a href="#" className="flex items-center gap-2.5 group">
-      <div className="w-8 h-8 rounded-full bg-[#0E2A47] text-white flex items-center justify-center text-xs font-semibold tracking-wider ring-2 ring-[#1A73B8]/30">
-        PP
-      </div>
-      <div className="leading-tight">
-        <p className="text-sm font-semibold text-[#0E2A47] tracking-tight">
-          Prime Pediatric Clinic
-        </p>
-        <p className="text-[10px] font-medium tracking-[0.14em] text-[#1A73B8] uppercase">
-          Dr. Kale-Ab Tesfaye
-        </p>
-      </div>
-    </a>
-
-    {/* Links */}
-    <nav className="hidden md:flex items-center gap-6 text-[11px] font-semibold tracking-[0.14em] text-[#0E2A47]/80 uppercase">
-      <a href="#entrance" className="hover:text-[#1A73B8] transition-colors">
-        Entrance
-      </a>
-      <a href="#services" className="hover:text-[#1A73B8] transition-colors">
-        Services
-      </a>
-      <a
-        href="tel:+251985434397"
-        className="text-[#0E2A47] hover:text-[#1A73B8] transition-colors"
-      >
-        +251 98 543 4397
-      </a>
-    </nav>
-
-    {/* CTA */}
-    <a
-      href="#appointment"
-      className="px-4 py-1.5 rounded-full bg-[#0E2A47] hover:bg-[#1A73B8] text-white text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors shadow-sm"
+    <section
+      id="hero-runway"
+      ref={runwayRef}
+      className="relative h-[560vh] bg-[#EDF3F8]"
     >
-      Book Visit ↗
-    </a>
-  </div>
-</header>
+      <div className="sticky top-0 h-screen w-full overflow-hidden bg-black">
+        {/* 3D Clinic Walkthrough Canvas (Zooms smoothly into the P at the end) */}
+        <div
+          ref={stageRef}
+          className="absolute inset-0 w-full h-full will-change-transform"
+        >
+          <canvas ref={canvasRef} className="w-full h-full block" />
+        </div>
 
+        {/* Adaptive Edge Readability Gradients */}
+        <div
+          className={`absolute inset-0 pointer-events-none transition-all duration-500 ${edgeGradientClass}`}
+          style={{ opacity: heroUiOpacity }}
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/45 to-transparent pointer-events-none"
+          style={{ opacity: heroUiOpacity }}
+        />
 
-      {/* Tall Scroll Runway: 500vh gives plenty of smooth travel for 120+ frames */}
-      <section id="hero-runway" ref={runwayRef} className="relative h-[500vh]">
-        <div className="sticky top-0 h-screen w-full overflow-hidden bg-black">
-          <div ref={stageRef} className="absolute inset-0 w-full h-full will-change-transform">
-            <canvas ref={canvasRef} className="w-full h-full block" />
+        {/* Floating Transparent Navbar */}
+        <header
+          className="absolute top-0 left-0 right-0 z-30 px-5 sm:px-8 lg:px-12 py-5 transition-opacity"
+          style={{
+            opacity: heroUiOpacity,
+            pointerEvents: heroUiOpacity > 0.1 ? "auto" : "none",
+          }}
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <a
+              href="#hero-runway"
+              className="inline-flex items-center gap-2 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+            >
+              <Stethoscope className="w-5 h-5 text-white" />
+              <span className="text-lg font-semibold tracking-tight">
+                Prime Pediatric
+              </span>
+            </a>
+
+            <nav className="hidden md:flex items-center gap-2">
+              {NAV_LINKS.map((item) => {
+                const isActive = activeNav === item.label;
+                return (
+                  <a
+                    key={item.label}
+                    href={item.href}
+                    onClick={() => setActiveNav(item.label)}
+                    className={`px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                      isActive
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "bg-black/25 hover:bg-black/40 text-white backdrop-blur-md border border-white/20"
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                );
+              })}
+            </nav>
+
+            <a
+              href="tel:+251985434397"
+              className="px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-slate-900 text-xs font-semibold tracking-tight shadow-md transition"
+            >
+              Book a Call
+            </a>
+          </div>
+        </header>
+
+        {/* Hero Foreground */}
+        <div
+          className="relative z-20 h-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-24 pb-6 flex flex-col justify-between"
+          style={{
+            opacity: heroUiOpacity,
+            pointerEvents: heroUiOpacity > 0.1 ? "auto" : "none",
+          }}
+        >
+          <div className="flex justify-end min-h-[24px]">
+            {loadedPct < 100 && (
+              <span className="px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/15 text-[11px] text-white/90">
+                Loading {loadedPct}%
+              </span>
+            )}
           </div>
 
-          <div className="relative z-10 h-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-between pt-24 pb-8 sm:pt-28 sm:pb-10 pointer-events-none">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-xs text-white">
-                <Star className="w-3.5 h-3.5 fill-[#E5CA92] text-[#E5CA92]" />
-                <span className="font-semibold">4.8 / 5</span>
-                <span className="text-white/50">•</span>
-                <span>Summit, Addis Ababa</span>
+          <div
+            key={phraseIdx}
+            className={`max-w-xl space-y-5 my-auto flex flex-col transition-all duration-300 ${
+              isRightAligned
+                ? "ml-auto items-end text-right"
+                : "items-start text-left"
+            }`}
+          >
+            <h1 className="text-4xl sm:text-6xl lg:text-[64px] font-medium text-white leading-[1.06] tracking-[-0.03em] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
+              <span className="block">{currentPhrase.line1}</span>
+              <span
+                className={`block ${isRightAligned ? "" : "pl-8 sm:pl-14"}`}
+              >
+                {currentPhrase.line2}
+              </span>
+            </h1>
+
+            <p className="text-xs sm:text-sm text-white/95 max-w-sm leading-relaxed font-normal drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]">
+              {currentPhrase.subtext}
+            </p>
+
+            <div className="pt-1">
+              <a
+                href="#contact"
+                className="inline-flex items-center gap-3.5 pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-slate-900 text-xs sm:text-sm font-medium shadow-lg transition group"
+              >
+                <span>Book an Appointment</span>
+                <span className="w-8 h-8 rounded-full bg-[#1CA3D8] text-white flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </a>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4">
+            <a
+              href="#reviews"
+              className="w-56 rounded-2xl bg-black/30 hover:bg-black/40 backdrop-blur-xl border border-white/20 p-2.5 text-white transition group"
+            >
+              <div className="relative h-20 w-full rounded-xl overflow-hidden mb-2.5 bg-white/10">
+                <img
+                  src="/frames/ezgif-frame-001.jpg"
+                  alt="Prime Pediatric Clinic entrance"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
               </div>
-              {loadedPct < 100 && (
-                <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-[11px] text-[#E5CA92] font-mono">
-                  Loading walkthrough {loadedPct}%
-                </div>
-              )}
+              <p className="text-[11px] leading-snug text-white/90 mb-2">
+                Summit, Addis Ababa • Mon–Sat 8AM–6PM
+              </p>
+              <div className="flex items-center justify-between text-[11px] text-white/85">
+                <span className="inline-flex items-center gap-1 font-medium">
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  4.8 <span className="text-white/60">(43 Reviews)</span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-white/75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </div>
+            </a>
+
+            <div className="flex flex-wrap sm:justify-end gap-2 max-w-md">
+              {SERVICE_PILLS.map((service, idx) => (
+                <a
+                  key={service}
+                  href="#services"
+                  className={`px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                    idx === 0
+                      ? "bg-white text-slate-900 shadow-md"
+                      : "bg-black/30 hover:bg-black/45 text-white backdrop-blur-md border border-white/20"
+                  }`}
+                >
+                  {service}
+                </a>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="w-full h-[1.5px] bg-white/25 overflow-hidden rounded-full">
+              <div
+                className="h-full bg-white transition-[width] duration-75"
+                style={{ width: `${Math.max(8, Math.round(videoT * 100))}%` }}
+              />
             </div>
 
-            <div key={phraseIdx} className="max-w-2xl space-y-5 my-auto pointer-events-auto">
-              <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-sm border border-white/15">
-                <span className="inline-block w-5 h-px bg-[#E5CA92]" />
-                <span className="text-[11px] uppercase tracking-[0.22em] text-[#E5CA92] font-semibold">
-                  {currentPhrase.eyebrow}
+            <div className="flex items-center justify-between text-[11px] text-white/85">
+              <span>Your Child, Reliable Hands</span>
+              <div className="hidden sm:flex items-center gap-3 text-white/75">
+                <span>Step</span>
+                <span className="font-semibold text-white">
+                  0{phraseIdx + 1} / 0{HERO_PHRASES.length}
                 </span>
               </div>
-              <h1 className="font-[family-name:var(--font-cormorant)] text-4xl sm:text-6xl lg:text-7xl font-bold text-white leading-[1.04] tracking-tight drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]">
-                {currentPhrase.headline}
-              </h1>
-              <p className="text-sm sm:text-lg text-white max-w-xl leading-relaxed drop-shadow-[0_2px_14px_rgba(0,0,0,0.9)]">
-                {currentPhrase.subtext}
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <a
-                  href="#services"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#C8A45D] hover:bg-[#E5CA92] text-[#071C19] text-xs uppercase tracking-[0.16em] font-bold shadow-xl transition"
-                >
-                  <CalendarPlus className="w-4 h-4" />
-                  <span>Request Appointment</span>
-                </a>
-                <a
-                  href="tel:+251985434397"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-black/45 hover:bg-black/65 border border-white/25 text-white text-xs sm:text-sm font-medium backdrop-blur-md transition"
-                >
-                  <Phone className="w-4 h-4 text-[#E5CA92]" />
-                  <span>+251 98 543 4397</span>
-                </a>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end pt-4 border-t border-white/20">
-              <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-black/45 backdrop-blur-sm text-xs text-[#E5CA92]">
-                <span className="text-[11px] uppercase tracking-[0.18em]">Scroll to walk inside</span>
-                <ArrowDown className="w-4 h-4 animate-bounce" />
-              </div>
+              <span>Scroll for More</span>
             </div>
           </div>
         </div>
-      </section>
-    </>
+
+        {/* Seamless Luminous Wash matching lower sections */}
+        <div
+          className="absolute inset-0 z-40 pointer-events-none"
+          style={{
+            opacity: washOpacity,
+            background:
+              "radial-gradient(circle at 50% 43%, #F7FAFD 0%, #EDF3F8 65%, #E3EEF7 100%)",
+          }}
+        />
+      </div>
+    </section>
   );
 }
