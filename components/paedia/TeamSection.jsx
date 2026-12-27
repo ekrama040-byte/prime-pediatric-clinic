@@ -5,6 +5,8 @@ const TEAM = [
     name: "Dr. Kale-Ab Tesfaye",
     role: "Lead Pediatrician — Newborn care, thorough clinical diagnosis & developmental milestones.",
     image: "/meet-the-caring/team-image-03.webp",
+    // Stock photo without a face: replace with a real photo of the doctor, then remove `alt`.
+    alt: "Doctor in a white coat with a stethoscope",
   },
   {
     name: "Pediatric Nursing Care",
@@ -43,7 +45,7 @@ export default function TeamSection() {
               <div className="relative mb-4 h-72 overflow-hidden rounded-[1.25rem] bg-slate-100">
                 <img
                   src={member.image}
-                  alt={member.name}
+                  alt={member.alt ?? member.name}
                   loading="lazy"
                   className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                 />

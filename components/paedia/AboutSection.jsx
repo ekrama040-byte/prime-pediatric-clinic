@@ -32,7 +32,7 @@ export default function AboutSection() {
             </div>
             <div className="h-full min-h-[300px] overflow-hidden rounded-2xl bg-slate-100">
               <img
-                src="/about/hero-image-04.jpg"
+                src="/about/about-image.webp"
                 alt="Pediatric consultation at Prime Pediatric Clinic"
                 loading="lazy"
                 className="h-full w-full object-cover"
